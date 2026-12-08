@@ -724,7 +724,7 @@ body.padB .markbar{bottom:var(--padh)}
   <div class="hero">
     <h1>JLPT N1 단어장</h1>
     <div class="hsub">
-      <p><span id="appVer">v115</span> · 4지선다 · 카드 · 손글씨로 외우는 N1 단어</p>
+      <p><span id="appVer">v116</span> · 4지선다 · 카드 · 손글씨로 외우는 N1 단어</p>
       <button type="button" id="syncChip" class="schip off" onclick="openSync()" aria-live="polite" aria-label="기기 동기화 상태"><i></i><span id="syncChipTxt">동기화 꺼짐</span></button>
     </div>
     <div class="prog">
@@ -1109,20 +1109,34 @@ window.addEventListener('beforeunload', flushPut);
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flushPut(); });
 let edits = {};   // 내가 고친 뜻: {단어id: {o: 원래 뜻, m: 고친 뜻}}
 const saveEdits = () => put('jv2_edits', edits);
+/* 앱에 들어 있는 단어 목록 (raw=false면 내가 고친 뜻까지 반영한 모습) */
+function builtinWords(raw){
+  const cnt = {};
+  const list = SAMPLE.map(r => { cnt[r[0]] = (cnt[r[0]] || 0) + 1; return normalize(r[0], cnt[r[0]], r[1], r[2], r[3], r[4], r[5]); });
+  if (!raw) list.forEach(w => { const e = edits[w.id]; if (e && e.m != null) w.meaning = e.m; });
+  return list;
+}
+/* 단어 목록 저장: 내장 데이터와 완전히 같으면 저장하지 않고(다음에 앱에서 다시 만듦), 엑셀 추가·단어 삭제처럼 달라졌을 때만 저장 */
+function persistWords(){
+  const KEY = 'jv_words_ed1a5179', b = builtinWords();
+  const same = words.length === b.length && words.every((w, i) => JSON.stringify(w) === JSON.stringify(b[i]));
+  if (!same){ put(KEY, words); return; }
+  pendingPut.delete(KEY); try { localStorage.removeItem(KEY); } catch(e){}
+}
 function load(){
   edits = get('jv2_edits', {}) || {};
   words = get('jv_words_ed1a5179', null);
-  const sampleWords = () => { const cnt = {}; return SAMPLE.map(r => { cnt[r[0]] = (cnt[r[0]] || 0) + 1; return normalize(r[0], cnt[r[0]], r[1], r[2], r[3], r[4], r[5]); }); };
-  if (!Array.isArray(words)){ words = sampleWords(); put('jv_words_ed1a5179', words); put('jv2_dataver', DATA_VER); }
+  if (!Array.isArray(words)){ words = builtinWords(); put('jv2_dataver', DATA_VER); }
   else if (get('jv2_dataver', 0) !== DATA_VER){
     // 앱을 업데이트하면 내장 단어·예문을 새 내용으로 바꿈 (학습 기록은 그대로)
-    const map = new Map(words.map(w => [w.id, w])), sm = sampleWords(); sm.forEach(w => map.set(w.id, w));
+    const map = new Map(words.map(w => [w.id, w])), sm = builtinWords(true); sm.forEach(w => map.set(w.id, w));
     // 내가 고친 뜻은 업데이트해도 그대로 유지 (원래 뜻만 새 버전으로 갱신)
     sm.forEach(w => { const e = edits[w.id]; if (e){ e.o = w.meaning; w.meaning = e.m; } });
     words = [...map.values()].sort((a, b) => a.day - b.day || a.no - b.no);
     saveEdits();
-    put('jv_words_ed1a5179', words); put('jv2_dataver', DATA_VER);
+    persistWords(); put('jv2_dataver', DATA_VER);
   }
+  else persistWords();   // 예전에 저장해 둔 복사본이 내장 데이터와 똑같으면 지움
   stats = get('jv2_stats', {}) || {};
   sessions = get('jv2_sessions', {}) || {};
   soundOn = get('jv2_sound', false);
@@ -1136,7 +1150,7 @@ function load(){
   studyLog = get('jv2_log', []) || []; if (!Array.isArray(studyLog)) studyLog = [];
   reindex();
 }
-const saveWords = () => { reindex(); put('jv_words_ed1a5179', words); };
+const saveWords = () => { reindex(); persistWords(); };
 const saveStats = () => put('jv2_stats', stats);
 /* 회독: 일차마다 0~5회. 동그라미 5개 중 칠해진 개수가 회독 수 */
 let rounds = {};
@@ -3166,12 +3180,12 @@ $('#items').addEventListener('click', e => {
   });
 });
 function resetStats(){
-  modal('학습 기록 초기화', '진도, 정답/오답 기록, 오답노트, 회독 체크, 체크한 단어, 진행 중인 학습이 모두 지워집니다. 단어와 공부 시간 기록(캘린더)은 그대로 남습니다.', [['초기화', 1, 'red'], ['취소', null]])
-    .then(v => { if (v){ stats = {}; sessions = {}; rounds = {}; marks = {}; chunks = {}; acts = {}; saveStats(); saveSessions(); saveRounds(); saveMarks(); saveChunks(); saveActs(); renderList(); toast('학습 기록을 초기화했습니다'); } });
+  modal('학습 기록 초기화', '진도, 정답/오답 기록, 오답노트, 회독 체크, 체크한 단어, 진행 중인 학습이 모두 지워집니다. 단어와 공부 시간 기록(캘린더)은 그대로 남습니다.' + syncWarn(), [['초기화', 1, 'red'], ['취소', null]])
+    .then(v => { if (v){ stats = {}; sessions = {}; rounds = {}; marks = {}; chunks = {}; acts = {}; saveStats(); saveSessions(); saveRounds(); saveMarks(); saveChunks(); saveActs(); syncNow(); renderList(); toast('학습 기록을 초기화했습니다'); } });
 }
 function deleteAll(){
-  modal('단어 전체 삭제', '모든 단어와 학습 기록이 지워집니다. 되돌릴 수 없습니다.', [['전체 삭제', 1, 'red'], ['취소', null]])
-    .then(v => { if (v){ words = []; stats = {}; sessions = {}; rounds = {}; marks = {}; edits = {}; range = null; put('jv2_range', null); saveWords(); saveStats(); saveSessions(); saveRounds(); saveMarks(); saveEdits(); renderList(); toast('모든 단어를 삭제했습니다'); } });
+  modal('단어 전체 삭제', '모든 단어와 학습 기록이 지워집니다. 되돌릴 수 없습니다.' + syncWarn(), [['전체 삭제', 1, 'red'], ['취소', null]])
+    .then(v => { if (v){ words = []; stats = {}; sessions = {}; rounds = {}; marks = {}; edits = {}; range = null; put('jv2_range', null); saveWords(); saveStats(); saveSessions(); saveRounds(); saveMarks(); saveEdits(); syncNow(); renderList(); toast('모든 단어를 삭제했습니다'); } });
 }
 
 /* ---------- excel import ---------- */
@@ -3298,10 +3312,10 @@ $('#bfile').addEventListener('change', e => {
   rd.onload = async () => {
     let d; try { d = JSON.parse(rd.result); } catch(err){ d = null; }
     if (!d || d.app !== 'jpvocab' || !Array.isArray(d.words) || d.v !== 2){ modal('백업 파일이 아닙니다', '이 버전의 단어장에서 저장한 .json 백업 파일을 선택해 주세요.', [['확인', 1, 'pri']]); return; }
-    const v = await modal('백업에서 복원할까요?', `단어 ${num(d.words.length)}개와 학습 기록을 불러옵니다.<br>지금 기기에 있는 내용은 백업 내용으로 바뀝니다.`, [['복원하기', 1, 'pri'], ['취소', null]]);
+    const v = await modal('백업에서 복원할까요?', `단어 ${num(d.words.length)}개와 학습 기록을 불러옵니다.<br>지금 기기에 있는 내용은 백업 내용으로 바뀝니다.${syncWarn()}`, [['복원하기', 1, 'pri'], ['취소', null]]);
     if (!v) return;
     words = d.words; stats = d.stats || {}; sessions = d.sessions || {}; rounds = d.rounds || {}; marks = d.marks || {}; edits = d.edits || {}; chunks = d.chunks || {}; studyLog = Array.isArray(d.log) ? d.log : []; acts = d.acts || {}; saveActs(); histMigrate(); if (Array.isArray(d.srs) && d.srs.every(x => x > 0)){ srsInt = d.srs; put('jv2_srs', {int: srsInt}); } srsMigrate(); range = d.range || null; put('jv2_range', range);
-    saveWords(); saveStats(); saveSessions(); saveRounds(); saveEdits(); saveChunks(); saveLog(); renderList(); renderHome();
+    saveWords(); saveStats(); saveSessions(); saveRounds(); saveMarks(); saveEdits(); saveChunks(); saveLog(); syncNow(); renderList(); renderHome();
     toast('백업에서 복원했습니다');
   };
   rd.readAsText(f);
@@ -3615,7 +3629,7 @@ function syncLive(){
   try {
     if ($('#quiz').classList.contains('on') && $('#qMain').style.display !== 'none' && syLiveSes.has(Q.key)){
       if (!sessions[Q.key]){ goHome(); toast('다른 기기에서 다 풀었어요'); }
-      else if (!Q.answered){ nextQuestion(); toast('다른 기기에서 푼 곳부터 이어져요'); }
+      else if (!Q.answered && Q.cur && sessions[Q.key].ids[sessions[Q.key].idx] !== Q.cur.w.id){ nextQuestion(); toast('다른 기기에서 푼 곳부터 이어져요'); }
       else updateTop();
     } else if ($('#flash').classList.contains('on') && $('#fMain').style.display !== 'none' && F.key && syLiveFl.has(F.key)){
       const sv = flashSaves[F.key];
@@ -3694,9 +3708,17 @@ function syncScan(){
       const st0 = (stp[k] === undefined && T.firstStamp) ? T.firstStamp(k, cur[k]) : undefined;
       stp[k] = st0 !== undefined ? st0 : SY.fresh ? (T.first ? T.first(k, cur[k]) : 1) : Math.max(now, (stp[k] || 0) + 1);
     }
-    for (const k in base) if (!(k in cur)){ delete base[k]; dirty[k] = 1; n++; stp[k] = Math.max(now, (stp[k] || 0) + 1); }
+    const gone = Object.keys(base).filter(k => !(k in cur));
+    if (SY.boot && gone.length >= 50 && gone.length > Object.keys(base).length / 2){
+      // 앱을 켜자마자 절반 넘게 한꺼번에 없어져 있음 = 저장이 깨진 것. 지움을 보내지 않고 기억을 비워 서버 것을 다시 받음
+      gone.forEach(k => { delete base[k]; delete stp[k]; delete dirty[k]; });
+      SY.needPull = true;
+      continue;
+    }
+    gone.forEach(k => { delete base[k]; dirty[k] = 1; n++; stp[k] = Math.max(now, (stp[k] || 0) + 1); });
   }
   SY.fresh = false;
+  if (SY.needPull && SY.ready){ SY.needPull = false; setTimeout(syncPull, 0); }
   if (n){ sySaveState(); syncPushSoon(); syncStatus(); }
   return n;
 }
@@ -3735,6 +3757,9 @@ function syncRefresh(){   // 다른 기기에서 바뀐 기록이 들어오면 �
     else if ($('#list').classList.contains('on')) renderList();
   } catch(e){}
 }
+/* 초기화·전체 삭제·백업 복원처럼 '일부러' 지운 것은 다른 기기에도 반영 */
+function syncNow(){ if (!SY || !SY.on) return; flushPut(); syncScan(); }
+const syncWarn = () => SY && SY.on ? '<br><b style="color:var(--ng)">동기화 중인 다른 기기에도 똑같이 적용돼요.</b>' : '';
 function syncPushSoon(){ if (!SY || !SY.on) return; clearTimeout(SY.pushT); SY.pushT = setTimeout(syncPush, 600); }
 const syPending = () => { let n = 0; if (SY) for (const t in SY.dirty) n += Object.keys(SY.dirty[t]).length; return n; };
 async function syncPush(){
@@ -3871,7 +3896,7 @@ function syncInit(){
         fresh: false, db: null, fs: null, ready: false, busy: false, err: '', last: 0};
   syncStatus();
   if (!SY.on) return;
-  syncScan(); syncStart();
+  SY.boot = true; syncScan(); SY.boot = false; syncStart();
 }
 window.addEventListener('online', () => { syncStatus(); if (SY && SY.on){ if (!SY.db) syncStart(); else syncPushSoon(); } });
 window.addEventListener('offline', () => syncStatus());
