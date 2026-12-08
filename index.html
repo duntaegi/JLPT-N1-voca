@@ -724,7 +724,7 @@ body.padB .markbar{bottom:var(--padh)}
   <div class="hero">
     <h1>JLPT N1 단어장</h1>
     <div class="hsub">
-      <p><span id="appVer">v114</span> · 4지선다 · 카드 · 손글씨로 외우는 N1 단어</p>
+      <p><span id="appVer">v115</span> · 4지선다 · 카드 · 손글씨로 외우는 N1 단어</p>
       <button type="button" id="syncChip" class="schip off" onclick="openSync()" aria-live="polite" aria-label="기기 동기화 상태"><i></i><span id="syncChipTxt">동기화 꺼짐</span></button>
     </div>
     <div class="prog">
@@ -1584,12 +1584,19 @@ function pruneIds(S, keep){
   if (dropped) S.ids = S.ids.slice(0, S.idx).concat(kept);
   return dropped;
 }
+function dropOldReview(){   // 어제 이전에 만든 '망각곡선 복습' 묶음은 버림 (기기마다 옛 묶음이 남아 서로 다른 곳에서 이어지는 것을 막음)
+  const t = today();
+  if (sessions.srs && sessions.srs.day !== t){ delete sessions.srs; saveSessions(); }
+  if (flashSaves.srs && flashSaves.srs.day !== t){ delete flashSaves.srs; put('jv2_flash', flashSaves); }
+}
 function pruneSession(key){
+  if (key === 'srs') dropOldReview();
   const S = sessions[key]; if (!S) return 0;
   const keep = key === 'srs' ? isDueNow : S.kind === 'note' ? isNote : null; if (!keep) return 0;
   const d = pruneIds(S, keep); if (d) saveSessions(); return d;
 }
 function pruneFlashSave(key){
+  if (key === 'srs') dropOldReview();
   const S = flashSaves[key]; if (!S || key !== 'srs') return 0;
   const d = pruneIds(S, isDueNow); if (d) put('jv2_flash', flashSaves); return d;
 }
@@ -1616,6 +1623,7 @@ function reviewTally(){
   return {done, left, total: done + left};
 }
 async function startDue(list, label, mode){
+  if (await syncFresh()) list = dueList();
   const dropped = mode === 'card' ? pruneFlashSave('srs') : pruneSession('srs');   // 멈춰 둔 사이 다른 기기에서 이미 복습한 단어는 남은 목록에서 뺌
   let S = mode === 'card' ? flashSaves.srs : sessions.srs;
   if (S && S.ids.length - S.idx <= 0){   // 하던 복습이 그 사이 다 끝나 있음 → 지우고 새로 시작
@@ -1735,7 +1743,7 @@ function renderResume(){
   $('#resumeCnt').textContent = k === 'retry' ? `${left}개 남음` : `${S.idx} / ${S.ids.length}`;
   $('#resumeSub').textContent = k === 'retry' ? `${S.label} · 아직 안 푼 오답 ${left}개` : `${S.label} · ${left}개 남았어요`;
   if (!left){ delete sessions[k]; saveSessions(); box.style.display = 'none'; return; }
-  $('#resumeGo').onclick = () => runSession(k);
+  $('#resumeGo').onclick = async () => { await syncFresh(); if (sessions[k]) runSession(k); else renderHome(); };
   $('#resumeDrop').onclick = async () => { if (await modal('그만둘까요?', `${esc(S.label)} 기록을 지워요. 틀린 단어 기록은 그대로예요.`, [['그만두기', 'x'], ['취소', null]])){ delete sessions[k]; saveSessions(); renderResume(); } };
 }
 function renderNoteBox(){
@@ -2366,6 +2374,7 @@ function askTypes(init){
   });
 }
 async function begin(key, ws, label, kind, keepOrder, fresh, presetTypes, force){
+  if (!fresh) await syncFresh();
   if (words.length < 4){ modal('단어가 부족합니다', '4지선다 문제를 만들려면 단어가 4개 이상 필요합니다.', [['확인', 1, 'pri']]); return; }
   if (!fresh && sessions[key]){
     const S = sessions[key];
@@ -2381,7 +2390,7 @@ async function begin(key, ws, label, kind, keepOrder, fresh, presetTypes, force)
   if (presetTypes !== undefined) types = presetTypes;   // 바로 다시 풀기는 방금 고른 유형을 그대로 씀
   else { const t = await askTypes(); if (!t) return; types = t.includes('rand') ? null : t; }
   const ids = ws.map(w => w.id);
-  sessions[key] = {ids: keepOrder ? ids : shuffle(ids), idx:0, o:0, x:0, wrong:[], label, kind, types, preset: presetTypes !== undefined, force: force || null};
+  sessions[key] = {ids: keepOrder ? ids : shuffle(ids), idx:0, o:0, x:0, wrong:[], label, kind, types, preset: presetTypes !== undefined, force: force || null, day: today(), u: Date.now()};
   saveSessions(); runSession(key);
 }
 function runSession(key){
@@ -2835,6 +2844,7 @@ function answer(i){
   const refEl = Q.cur.combo ? $('#gh2') : $('#opts'), refTop = refEl.getBoundingClientRect().top;   // 보기에 설명이 붙어 높이가 바뀌어도 화면이 출렁이지 않게 기준 위치를 기억
   $('#qHard').style.display = 'none';
   const S = sessions[Q.key], q = Q.cur, ok = q.combo ? (Q.pick[0] === q.correct && Q.pick[1] === q.correct2) : i === q.correct, s = st(q.w.id);
+  S.u = Date.now();
   const wasNote = s.note;
   let notice = '';
   if (ok){
@@ -2976,7 +2986,7 @@ function finishSession(){
 /* ---------- flash cards ---------- */
 let F = {ids:[], idx:0, known:0, unknown:0, marks:{}, label:'', back:null, key:''};
 let flashSaves = {};
-const saveFlash = () => { if (F.key){ flashSaves[F.key] = {ids:F.ids, idx:F.idx, known:F.known, unknown:F.unknown, marks:F.marks, label:F.label, back:F.back}; put('jv2_flash', flashSaves); } };
+const saveFlash = () => { if (F.key){ flashSaves[F.key] = {ids:F.ids, idx:F.idx, known:F.known, unknown:F.unknown, marks:F.marks, label:F.label, back:F.back, day:F.day, u:Date.now()}; put('jv2_flash', flashSaves); } };
 const flashResume = key => { pruneFlashSave(key); const s = flashSaves[key]; return s ? `이어서 ${s.idx + 1}/${s.ids.length}` : ''; };
 async function askResumeFlash(key){
   const s = flashSaves[key]; if (!s) return 'new';
@@ -3009,7 +3019,7 @@ async function dayFlash(d){
 }
 function startFlash(ws, label, key){
   if (!ws.length) return toast('단어가 없어요');
-  F = {key: key || '', ids: shuffle(ws.map(w => w.id)), idx:0, known:0, unknown:0, marks:{}, label, back: curDay && label.startsWith(dayLabel(curDay)) ? 'day' : 'home'};
+  F = {key: key || '', ids: shuffle(ws.map(w => w.id)), idx:0, known:0, unknown:0, marks:{}, label, back: curDay && label.startsWith(dayLabel(curDay)) ? 'day' : 'home', day: today()};
   $('#fTitle').textContent = label;
   $('#fMain').style.display = ''; $('#fDone').style.display = 'none';
   show('flash'); renderFlash(true);
@@ -3542,14 +3552,19 @@ const SY_TABLES = {
   marks: {doc: wordDoc, get: () => marks, set: plainSet(() => marks), save: () => saveMarks()},
   edits: {doc: wordDoc, get: () => edits, save: () => { saveEdits(); saveWords(); },
           set: (k, v) => { const w = byId.get(k), old = edits[k]; if (v === undefined){ delete edits[k]; if (w && old) w.meaning = old.o; } else { edits[k] = v; if (w && v.m != null) w.meaning = v.m; } }},
-  /* 복습 간격(srsInt)도 기기끼리 맞춤. 서버 규칙이 받아 주는 묶음 이름이 정해져 있어서, 이미 허용된 'rounds' 묶음 안에 특별한 이름('§srsint')으로 같이 실음.
-     간격을 아예 안 바꾼 기본값은 가장 낮은 시각(0)으로 올려서, 직접 바꿔 둔 값이 기본값에 지지 않게 함 */
-  rounds: {doc: () => 'meta',
-           get: () => Object.assign({}, rounds, {[SRS_KEY]: srsInt}),
-           set: (k, v) => { if (k === SRS_KEY){ srsFromRemote(v); return; } if (v === undefined) delete rounds[k]; else rounds[k] = v; },
-           save: () => { delete rounds[SRS_KEY]; saveRounds(); srsRemoteSaved(); },
-           first: (k, v) => k === SRS_KEY ? Date.now() : 1,
-           low: (k, v) => k === SRS_KEY && JSON.stringify(v) === SRS_DEFAULT},
+  /* 'rounds' 묶음: 회독 + 풀던 문제 묶음·카드 위치·학습 범위·나눠 풀기·선택값·복습 간격.
+     서버 규칙이 받아 주는 묶음 이름이 정해져 있어서, 이미 허용된 'rounds' 안에 '§'로 시작하는 이름으로 같이 실음.
+     풀던 묶음은 크기가 커서 문서를 따로 씀(w9000번대). */
+  rounds: {doc: k => (k.startsWith('§ses:') || k.startsWith('§fl:')) ? 'w' + (9000 + [...k].reduce((a, c) => (a * 31 + c.charCodeAt(0)) % 900, 7)) : 'meta',
+           get: () => syExtraGet(),
+           set: (k, v) => syExtraSet(k, v),
+           save: () => syExtraSaved(),
+           first: (k, v) => 1,
+           firstStamp: (k, v) => {   // 이 기기가 처음 올리는 항목의 시각
+             if (k === SRS_KEY) return JSON.stringify(v) === SRS_DEFAULT ? 0 : Date.now();
+             if (k.startsWith('§ses:') || k.startsWith('§fl:')) return (v && v.u) || 0;
+             if (k[0] === '§') return SY.ready ? Date.now() : 0;
+           }},
   acts: {doc: () => 'acts', save: () => saveActs(), first: (k, v) => (v && v.t1) || 1,
          get: () => { const m = {}; for (const d in acts) for (const l in acts[d]) m[d + '§' + l] = acts[d][l]; return m; },
          set: (k, v) => { const i = k.indexOf('§'), d = k.slice(0, i), l = k.slice(i + 1); if (v === undefined){ if (acts[d]){ delete acts[d][l]; if (!Object.keys(acts[d]).length) delete acts[d]; } } else (acts[d] || (acts[d] = {}))[l] = v; }},
@@ -3557,7 +3572,79 @@ const SY_TABLES = {
         get: () => { const m = {}; studyLog.forEach(x => { m[String(x.s)] = x.e; }); return m; },
         set: (k, v) => { const s = +k; studyLog = studyLog.filter(x => x.s !== s); if (v !== undefined) studyLog.push({s, e: v}); studyLog.sort((a, b) => a.s - b.s); }}
 };
-const SY_KEYS = new Set(['jv2_stats', 'jv2_marks', 'jv2_edits', 'jv2_rounds', 'jv2_act', 'jv2_log', 'jv2_srs']);
+const SY_PREFS = ['qtypes', 'revn', 'revord', 'freqmin', 'freqn', 'chunkn', 'chunkmode'];   // 문제 고를 때의 선택값도 같게
+const SY_KEYS = new Set(['jv2_stats', 'jv2_marks', 'jv2_edits', 'jv2_rounds', 'jv2_act', 'jv2_log', 'jv2_srs',
+  'jv2_sessions', 'jv2_flash', 'jv2_range', 'jv2_chunks', ...SY_PREFS.map(p => 'jv2_' + p)]);
+const syLiveSes = new Set(), syLiveFl = new Set();
+function syExtraGet(){
+  const m = {};
+  for (const k in rounds) if (k[0] !== '§') m[k] = rounds[k];
+  m[SRS_KEY] = srsInt;
+  for (const k in sessions) m['§ses:' + k] = sessions[k];
+  for (const k in flashSaves) m['§fl:' + k] = flashSaves[k];
+  for (const k in chunks) m['§ch:' + k] = chunks[k];
+  if (range) m['§range'] = range;
+  for (const p of SY_PREFS){ const v = get('jv2_' + p, null); if (v !== null) m['§pref:' + p] = v; }
+  return m;
+}
+function syExtraSet(k, v){
+  if (k === SRS_KEY){ srsFromRemote(v); return; }
+  const put1 = (o, key) => { if (v === undefined) delete o[key]; else o[key] = v; };
+  if (k.startsWith('§ses:')){ put1(sessions, k.slice(5)); syLiveSes.add(k.slice(5)); return; }
+  if (k.startsWith('§fl:')){ put1(flashSaves, k.slice(4)); syLiveFl.add(k.slice(4)); return; }
+  if (k.startsWith('§ch:')){ put1(chunks, k.slice(4)); return; }
+  if (k === '§range'){ range = v === undefined ? null : v; return; }
+  if (k.startsWith('§pref:')){
+    const p = k.slice(6); if (v === undefined || !SY_PREFS.includes(p)) return;
+    put('jv2_' + p, v);
+    if (p === 'freqmin') freqMin = Math.max(1, +v || 2);
+    if (p === 'chunkmode') chunkMode = v === 'mix' ? 'mix' : 'num';
+    if (p === 'qtypes' && Array.isArray(v) && v.length) qTypes = v;
+    return;
+  }
+  if (k[0] === '§') return;
+  put1(rounds, k);
+}
+function syExtraSaved(){
+  for (const k in rounds) if (k[0] === '§') delete rounds[k];
+  saveRounds(); srsRemoteSaved(); saveSessions(); put('jv2_flash', flashSaves); saveChunks(); put('jv2_range', range);
+  syncLive();
+}
+/* 지금 보고 있는 문제·카드가 다른 기기에서 더 진행됐으면 화면도 따라감 */
+function syncLive(){
+  try {
+    if ($('#quiz').classList.contains('on') && $('#qMain').style.display !== 'none' && syLiveSes.has(Q.key)){
+      if (!sessions[Q.key]){ goHome(); toast('다른 기기에서 다 풀었어요'); }
+      else if (!Q.answered){ nextQuestion(); toast('다른 기기에서 푼 곳부터 이어져요'); }
+      else updateTop();
+    } else if ($('#flash').classList.contains('on') && $('#fMain').style.display !== 'none' && F.key && syLiveFl.has(F.key)){
+      const sv = flashSaves[F.key];
+      if (!sv){ goHome(); toast('다른 기기에서 다 봤어요'); }
+      else if (sv.idx !== F.idx){ F = Object.assign({key: F.key}, JSON.parse(JSON.stringify(sv))); renderFlash(); toast('다른 기기에서 본 곳부터 이어져요'); }
+    }
+  } catch(e){}
+  syLiveSes.clear(); syLiveFl.clear();
+}
+/* 다시 열었거나 무언가를 시작하기 직전: 서버의 최신 상태를 받고 나서 진행 (최대 2.5초) */
+async function syncPull(){
+  if (!SY || !SY.on || !SY.db || !SY.ready || SY.pulling) return;
+  SY.pulling = true;
+  try {
+    const snap = await SY.fs.getDocsFromServer(SY.fs.collection(SY.db, 'sync', SY.code, 'd'));
+    if (SY.on){ syncMerge(snap.docs.map(d => d.data())); SY.err = ''; SY.last = Date.now(); SY.pulledAt = Date.now(); }
+  } catch(e){} finally { SY.pulling = false; syncStatus(); }
+}
+async function syncFresh(){
+  if (!SY || !SY.on || !navigator.onLine) return false;
+  const wait = ms => new Promise(r => setTimeout(r, ms)), t0 = Date.now();
+  let told = false;
+  if (SY.ready && !SY.pulling && Date.now() - (SY.pulledAt || 0) > 5000) syncPull();
+  while ((!SY.ready || SY.pulling) && Date.now() - t0 < 2500){
+    if (!told && Date.now() - t0 > 500){ told = true; toast('다른 기기 기록을 확인하는 중…'); }
+    await wait(80);
+  }
+  return true;
+}
 const SRS_KEY = '§srsint', SRS_DEFAULT = '[1,3,7,14,30,60]';
 let srsRemoteChanged = false;
 function srsFromRemote(v){   // 다른 기기에서 바꾼 복습 간격을 받음 (이미 잡힌 복습 날짜는 그 기기가 다시 계산해서 올리므로 여기서는 건드리지 않음)
@@ -3590,7 +3677,7 @@ function sySaveState(){
 }
 function syncTouch(k){
   if (!SY || !SY.on || !SY_KEYS.has(k)) return;
-  clearTimeout(SY.scanT); SY.scanT = setTimeout(syncScan, 1500);
+  clearTimeout(SY.scanT); SY.scanT = setTimeout(syncScan, 400);
 }
 const syT = (o, t) => o[t] || (o[t] = {});
 /* 지난번과 달라진 항목을 찾아서 '보낼 목록'에 넣음 */
@@ -3603,10 +3690,9 @@ function syncScan(){
     for (const k in cur){
       const h = syHash(JSON.stringify(cur[k]));
       if (base[k] === h) continue;
-      const first = base[k] === undefined;
       base[k] = h; dirty[k] = 1; n++;
-      if (first && T.low && T.low(k, cur[k])) stp[k] = 0;
-      else stp[k] = SY.fresh ? (T.first ? T.first(k, cur[k]) : 1) : Math.max(now, (stp[k] || 0) + 1);
+      const st0 = (stp[k] === undefined && T.firstStamp) ? T.firstStamp(k, cur[k]) : undefined;
+      stp[k] = st0 !== undefined ? st0 : SY.fresh ? (T.first ? T.first(k, cur[k]) : 1) : Math.max(now, (stp[k] || 0) + 1);
     }
     for (const k in base) if (!(k in cur)){ delete base[k]; dirty[k] = 1; n++; stp[k] = Math.max(now, (stp[k] || 0) + 1); }
   }
@@ -3628,7 +3714,7 @@ function syncMerge(list){
       const have = base[k] !== undefined || stp[k] !== undefined;
       if (rh === lh){ if (e.t >= lt){ stp[k] = e.t; delete dirty[k]; } continue; }
       let rvv; if (rv !== null){ try { rvv = JSON.parse(rv); } catch(err){ continue; } }
-      const tieWin = () => { if (k === SRS_KEY){ const r = JSON.stringify(rvv) !== SRS_DEFAULT, l = JSON.stringify((T.get() || {})[k]) !== SRS_DEFAULT; if (r !== l) return r; } return String(rh) > String(lh); };
+      const tieWin = () => { if (k.startsWith('§ses:') || k.startsWith('§fl:')){ const r = (rvv && rvv.idx) || 0, l = ((T.get() || {})[k] || {}).idx || 0; if (r !== l) return r > l; } if (k === SRS_KEY){ const r = JSON.stringify(rvv) !== SRS_DEFAULT, l = JSON.stringify((T.get() || {})[k]) !== SRS_DEFAULT; if (r !== l) return r; } return String(rh) > String(lh); };
       if (!have || e.t > lt || (e.t === lt && tieWin())){
         let v = rvv;
         T.set(k, v);
@@ -3649,7 +3735,7 @@ function syncRefresh(){   // 다른 기기에서 바뀐 기록이 들어오면 �
     else if ($('#list').classList.contains('on')) renderList();
   } catch(e){}
 }
-function syncPushSoon(){ if (!SY || !SY.on) return; clearTimeout(SY.pushT); SY.pushT = setTimeout(syncPush, 2000); }
+function syncPushSoon(){ if (!SY || !SY.on) return; clearTimeout(SY.pushT); SY.pushT = setTimeout(syncPush, 600); }
 const syPending = () => { let n = 0; if (SY) for (const t in SY.dirty) n += Object.keys(SY.dirty[t]).length; return n; };
 async function syncPush(){
   if (!SY || !SY.on || !SY.db || !SY.ready || SY.busy) return;
@@ -3790,9 +3876,10 @@ function syncInit(){
 window.addEventListener('online', () => { syncStatus(); if (SY && SY.on){ if (!SY.db) syncStart(); else syncPushSoon(); } });
 window.addEventListener('offline', () => syncStatus());
 window.addEventListener('pagehide', () => { if (SY && SY.on) syncScan(); });
-document.addEventListener('visibilitychange', () => { if (!SY || !SY.on) return; if (document.visibilityState === 'hidden') syncScan(); else if (!SY.db) syncStart(); });
+document.addEventListener('visibilitychange', () => { if (!SY || !SY.on) return; if (document.visibilityState === 'hidden'){ flushPut(); syncScan(); syncPush(); } else if (!SY.db) syncStart(); else syncPull(); });
 
-load(); renderRate(); renderHome();
+load(); for (const k in rounds) if (k[0] === '§') delete rounds[k];
+dropOldReview(); renderRate(); renderHome();
 srsLoad(); srsMigrate(); srsRepair(); histMigrate(); segRecover(); segStart(); tickTimer();
 syncInit();
 if ('serviceWorker' in navigator && location.protocol.startsWith('http') && !/claude\.ai|claudeusercontent/.test(location.host)) navigator.serviceWorker.register('sw.js').then(reg => {
