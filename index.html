@@ -725,7 +725,7 @@ body.padB .markbar{bottom:var(--padh)}
   <div class="hero">
     <h1>JLPT N1 단어장</h1>
     <div class="hsub">
-      <p><span id="appVer">v118</span> · 4지선다 · 카드 · 손글씨로 외우는 N1 단어</p>
+      <p><span id="appVer">v119</span> · 4지선다 · 카드 · 손글씨로 외우는 N1 단어</p>
       <button type="button" id="syncChip" class="schip off" onclick="openSync()" aria-live="polite" aria-label="기기 동기화 상태"><i></i><span id="syncChipTxt">동기화 꺼짐</span></button>
     </div>
     <div class="prog">
@@ -2831,23 +2831,10 @@ function pageScroll(dir){   // 위쪽에 붙어 있는 막대(제목·진행 줄
   const max = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
   smoothTo(Math.max(0, Math.min(max, window.scrollY + dir * amt)), 300);
 }
-/* 절전모드 감지: 화면이 30프레임으로 제한되면(프레임 간격 약 33ms) 슬라이드를 직접 그리는 대신
-   iOS 자체의 부드러운 스크롤에 맡김 (움직임 효과는 끄지 않음) */
-let slowFrames = false;
-(function(){
-  const sample = () => {
-    if (document.hidden) return;
-    const ts = [], f = t => { ts.push(t); if (ts.length < 31) requestAnimationFrame(f); else { const ms = (ts[30] - ts[0]) / 30; if (ms < 70) slowFrames = ms > 26; } };   // 70ms 넘게 느리면 백그라운드라서 멈춘 것이니 판단하지 않음
-    requestAnimationFrame(f);
-  };
-  setTimeout(sample, 600); setInterval(sample, 15000);
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) setTimeout(sample, 800); });
-})();
 function smoothTo(y, ms){
   cancelAnimationFrame(scAnim);
   const y0 = window.scrollY, d = y - y0; ms = ms || 320;
   if (Math.abs(d) < 2){ window.scrollTo({top: y, behavior: 'instant'}); return; }
-  if (slowFrames){ window.scrollTo({top: y, behavior: 'smooth'}); return; }
   const t0 = performance.now();
   const step = t => { const k = Math.min(1, (t - t0) / ms), e = 1 - Math.pow(1 - k, 3); window.scrollTo({top: y0 + d * e, behavior: 'instant'}); if (k < 1) scAnim = requestAnimationFrame(step); };
   scAnim = requestAnimationFrame(step);
