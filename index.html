@@ -287,9 +287,6 @@ button:focus-visible{outline:3px solid var(--brown2);outline-offset:2px}
 input[type=file]{display:none}
 @media (prefers-reduced-motion:reduce){*{animation-duration:.01ms!important;transition:none!important}}
 .item{content-visibility:auto;contain-intrinsic-size:auto 66px}   /* 화면 밖 줄은 그리지 않음 (절전모드에서 목록 스크롤이 끊기던 원인) */
-/* 절전모드처럼 화면이 30프레임으로 제한되면(js가 감지) 움직임 효과를 끄고 바로 바뀌게 함 */
-.lite .sheet,.lite .result.on,.lite .schip.busy i{animation:none!important}
-.lite .flip .inner,.lite .track i,.lite .ftrack i,.lite .opt,.lite .toast{transition:none!important}
 @media (min-width:700px){
   .wrap{padding:24px}
   .hero{padding-left:calc(50% - 316px);padding-right:calc(50% - 316px)}
@@ -728,7 +725,7 @@ body.padB .markbar{bottom:var(--padh)}
   <div class="hero">
     <h1>JLPT N1 단어장</h1>
     <div class="hsub">
-      <p><span id="appVer">v117</span> · 4지선다 · 카드 · 손글씨로 외우는 N1 단어</p>
+      <p><span id="appVer">v118</span> · 4지선다 · 카드 · 손글씨로 외우는 N1 단어</p>
       <button type="button" id="syncChip" class="schip off" onclick="openSync()" aria-live="polite" aria-label="기기 동기화 상태"><i></i><span id="syncChipTxt">동기화 꺼짐</span></button>
     </div>
     <div class="prog">
@@ -2834,13 +2831,13 @@ function pageScroll(dir){   // 위쪽에 붙어 있는 막대(제목·진행 줄
   const max = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
   smoothTo(Math.max(0, Math.min(max, window.scrollY + dir * amt)), 300);
 }
-/* 절전모드 감지: 화면이 30프레임 이하로 제한되면 'lite' (움직임 효과 끄고, 스크롤 애니메이션 대신 바로 이동) */
-const isLite = () => document.documentElement.classList.contains('lite');
+/* 절전모드 감지: 화면이 30프레임으로 제한되면(프레임 간격 약 33ms) 슬라이드를 직접 그리는 대신
+   iOS 자체의 부드러운 스크롤에 맡김 (움직임 효과는 끄지 않음) */
+let slowFrames = false;
 (function(){
-  const set = v => document.documentElement.classList.toggle('lite', v);
   const sample = () => {
     if (document.hidden) return;
-    const ts = [], f = t => { ts.push(t); if (ts.length < 31) requestAnimationFrame(f); else { const ms = (ts[30] - ts[0]) / 30; if (ms < 70) set(ms > 26); } };   // 30프레임 제한이면 약 33ms. 70ms 넘게 느리면 절전모드가 아니라 백그라운드라서 멈춘 것이니 판단하지 않음
+    const ts = [], f = t => { ts.push(t); if (ts.length < 31) requestAnimationFrame(f); else { const ms = (ts[30] - ts[0]) / 30; if (ms < 70) slowFrames = ms > 26; } };   // 70ms 넘게 느리면 백그라운드라서 멈춘 것이니 판단하지 않음
     requestAnimationFrame(f);
   };
   setTimeout(sample, 600); setInterval(sample, 15000);
@@ -2849,7 +2846,8 @@ const isLite = () => document.documentElement.classList.contains('lite');
 function smoothTo(y, ms){
   cancelAnimationFrame(scAnim);
   const y0 = window.scrollY, d = y - y0; ms = ms || 320;
-  if (isLite() || Math.abs(d) < 2){ window.scrollTo({top: y, behavior: 'instant'}); return; }
+  if (Math.abs(d) < 2){ window.scrollTo({top: y, behavior: 'instant'}); return; }
+  if (slowFrames){ window.scrollTo({top: y, behavior: 'smooth'}); return; }
   const t0 = performance.now();
   const step = t => { const k = Math.min(1, (t - t0) / ms), e = 1 - Math.pow(1 - k, 3); window.scrollTo({top: y0 + d * e, behavior: 'instant'}); if (k < 1) scAnim = requestAnimationFrame(step); };
   scAnim = requestAnimationFrame(step);
