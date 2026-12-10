@@ -286,6 +286,14 @@ button:focus-visible{outline:3px solid var(--brown2);outline-offset:2px}
 .toast.on{opacity:1;transform:translateX(-50%)}
 input[type=file]{display:none}
 @media (prefers-reduced-motion:reduce){*{animation-duration:.01ms!important;transition:none!important}}
+.rvrow{margin:10px 0 0}
+.rvrow:last-child{margin-bottom:14px}
+.rvrow .r{display:flex;justify-content:space-between;align-items:baseline;font-size:14px;font-weight:700;margin-bottom:5px}
+.rvrow .r span{color:var(--sub);font-weight:600}
+.rvrow .r em{font-style:normal;color:var(--ink);font-size:16px;font-weight:800}
+.rvrow .t{height:8px;border-radius:99px;background:var(--chip);overflow:hidden}
+.rvrow .t i{display:block;height:100%;background:var(--cta);border-radius:99px}
+.rvrow.wait{opacity:.55}
 .item{content-visibility:auto;contain-intrinsic-size:auto 66px}   /* 화면 밖 줄은 그리지 않음 (절전모드에서 목록 스크롤이 끊기던 원인) */
 @media (min-width:700px){
   .wrap{padding:24px}
@@ -725,7 +733,7 @@ body.padB .markbar{bottom:var(--padh)}
   <div class="hero">
     <h1>JLPT N1 단어장</h1>
     <div class="hsub">
-      <p><span id="appVer">v119</span> · 4지선다 · 카드 · 손글씨로 외우는 N1 단어</p>
+      <p><span id="appVer">v120</span> · 4지선다 · 카드 · 손글씨로 외우는 N1 단어</p>
       <button type="button" id="syncChip" class="schip off" onclick="openSync()" aria-live="polite" aria-label="기기 동기화 상태"><i></i><span id="syncChipTxt">동기화 꺼짐</span></button>
     </div>
     <div class="prog">
@@ -752,6 +760,7 @@ body.padB .markbar{bottom:var(--padh)}
 
     <div class="tcard" id="srsBox">
       <div class="th"><b>📈 복습할 시간이에요</b><span class="rng" id="srsCnt">0개</span></div>
+      <div id="srsProg"></div>
       <p class="srsp" id="srsSub"></p>
       <div class="tbtns">
         <button class="tb main" id="srsQuiz"><b>문제로 복습</b><small>오래 미룬 단어부터</small></button>
@@ -1553,7 +1562,7 @@ function srsLoad(){
 function srsTouch(s, ok){   // 단어를 한 번 풀거나 카드로 확인할 때마다 호출
   const t = today(), ed = epochDay(t);
   s.h = s.h || []; if (s.h[s.h.length - 1] !== ed) s.h.push(ed);   // 단어를 본 날짜 기록
-  if (s.due && s.due <= t) s.rv = t;   // 복습할 때가 된 단어를 오늘 풀었음 → '오늘 복습' 개수를 어느 기기에서나 똑같이 셈
+  if (s.due && s.due <= t && s.rv !== t){ if (s.rv) s.pv = s.rv; s.rv = t; s.rd = s.due; }   // 복습할 때가 된 단어를 오늘 풀었음. rd=원래 복습일(밀린 것인지 오늘 것인지), pv=그 전에 복습한 날
 
   if (!ok || !s.due){ s.lv = 0; s.due = addDays(t, srsInt[0]); return; }   // 틀렸거나 처음 본 단어: 내일 다시
   if (s.due <= t){ s.lv = Math.min((s.lv || 0) + 1, srsInt.length - 1); s.due = addDays(t, srsInt[s.lv]); }   // 복습일에 맞혔으면 간격을 늘림
@@ -1619,11 +1628,10 @@ function pruneFlashSave(key){
 function reviewTarget(){
   pruneSession('srs');
   const open = k => sessions[k] && sessions[k].idx < sessions[k].ids.length ? sessions[k] : null;
-  const due = dueList(), sS = open('srs'), sT = open('todayRev');
-  const r = reviewTally();
-  if (sS) return {label: '📈 오늘 복습하러 가기', hint: `오늘 복습 ${num(r.total)}개 중 ${num(r.left)}개 남았어요`, go: () => startDue(due, '망각곡선 복습', 'quiz')};
-  if (sT) return {label: '📖 오늘 복습하러 가기', hint: `하던 ${sT.label} ${sT.idx} / ${sT.ids.length}에서 이어서 해요`, go: () => todayReview()};
-  if (due.length) return {label: '📈 오늘 복습하러 가기', hint: r.done ? `오늘 복습 ${num(r.total)}개 중 ${num(r.left)}개 남았어요` : `오늘 복습할 단어가 ${num(due.length)}개 있어요`, go: () => startDue(due, '망각곡선 복습', 'quiz')};
+  const g = reviewGroups(), sT = open('todayRev');
+  if (g.old.left) return {label: '📈 오늘 복습하러 가기', hint: `${g.base ? g.name + ' 남은' : '밀린'} ${num(g.old.left)}개부터 해요`, go: () => startReview('quiz')};
+  if (!open('srs') && sT) return {label: '📖 오늘 복습하러 가기', hint: `하던 ${sT.label} ${sT.idx} / ${sT.ids.length}에서 이어서 해요`, go: () => todayReview()};
+  if (g.now.left) return {label: '📈 오늘 복습하러 가기', hint: g.now.done ? `오늘 복습 ${num(g.now.total)}개 중 ${num(g.now.left)}개 남았어요` : `오늘 복습할 단어가 ${num(g.now.left)}개 있어요`, go: () => startReview('quiz')};
   return null;
 }
 const RV_START = '2026-11-25';   // 이 날 앞서 한 복습에는 '오늘 복습함' 표시가 없어서, 이 날 하루만 '전에 본 적 있고 오늘 다시 본 단어'로 어림해서 셈
@@ -1637,6 +1645,47 @@ function reviewTally(){
   const left = dueList().length;
   return {done, left, total: done + left};
 }
+/* 복습을 '지난번에 못 끝낸 것(밀린 것)'과 '오늘 것' 두 묶음으로 나눠서 셈. 숫자는 학습 기록에서 계산하므로 어느 기기에서나 같음 */
+function reviewGroups(){
+  const t = today(); let last = '';   // 지난번에 복습한 날
+  for (const id in stats){ const s = stats[id]; if (!s || !byId.has(id)) continue; for (const d of [s.rv, s.pv]) if (d && d < t && d > last) last = d; }
+  let base = 0, unfinished = false, oldLeft = 0, oldDone = 0, newLeft = 0, newDone = 0;
+  for (const id in stats){
+    const s = stats[id]; if (!s || !byId.has(id)) continue;
+    if (last && (s.rv === last || s.pv === last)) base++;
+    if (s.due && s.due < t){ oldLeft++; if (last && s.due <= last) unfinished = true; }
+    else if (s.due === t) newLeft++;
+    if (s.rv === t){ if (s.rd === t) newDone++; else { oldDone++; if (last && s.rd && s.rd <= last) unfinished = true; } }
+  }
+  if (!unfinished || (!oldLeft && !oldDone)) base = 0;   // 지난번에 다 끝냈으면 그날 개수는 더하지 않음
+  const name = !base ? '밀린' : last === addDays(t, -1) ? '어제' : `${+last.slice(5, 7)}월 ${+last.slice(8)}일`;
+  return {name, base,
+    old: {done: base + oldDone, left: oldLeft, total: base + oldDone + oldLeft},
+    now: {done: newDone, left: newLeft, total: newDone + newLeft}};
+}
+const oldTitle = g => !g.base ? '밀린 복습' : g.name === '어제' ? '어제 복습' : '지난 복습';   // 문제 화면 위 제목 칸이 좁아서 5글자
+const todayDue = () => dueList().filter(w => stats[w.id].due === today());
+/* 홈의 '문제로 복습' / '카드로 복습': 못 끝낸 것이 있으면 묻지 않고 그것부터 이어서, 없으면 오늘 것 */
+async function startReview(mode){
+  await syncFresh();
+  const g = reviewGroups();
+  if (!g.old.left) return startDue(dueList(), '망각곡선 복습', mode);
+  if (mode === 'card') pruneFlashSave('srs'); else pruneSession('srs');
+  const S = mode === 'card' ? flashSaves.srs : sessions.srs;
+  if (S && S.part === 'old' && S.idx < S.ids.length){
+    if (mode === 'card') return resumeFlash('srs');
+    if (!S.preset){ const t = await askTypes(S.types || ['rand']); if (!t) return; S.types = t.includes('rand') ? null : t; saveSessions(); }
+    return runSession('srs');
+  }
+  const list = dueList().filter(w => stats[w.id].due < today());
+  if (mode === 'card') return startFlash(list, oldTitle(g), 'srs', 'old');
+  return begin('srs', list, oldTitle(g), 'review', false, true, undefined, null, 'old');
+}
+function startToday(mode){   // 밀린 것을 끝낸 화면에서 바로 오늘 것 시작
+  const list = todayDue(); if (!list.length) return toast('오늘 복습할 단어가 없어요 🎉');
+  if (mode === 'card') return startFlash(list, '오늘 복습', 'srs', 'today');
+  return begin('srs', list, '오늘 복습', 'review', false, true, undefined, null, 'today');
+}
 async function startDue(list, label, mode){
   if (await syncFresh()) list = dueList();
   const dropped = mode === 'card' ? pruneFlashSave('srs') : pruneSession('srs');   // 멈춰 둔 사이 다른 기기에서 이미 복습한 단어는 남은 목록에서 뺌
@@ -1647,7 +1696,7 @@ async function startDue(list, label, mode){
   }
   if (!list.length && !S) return toast('지금 복습할 단어가 없어요 🎉');
   if (S){
-    const left = S.ids.length - S.idx, r = reviewTally();
+    const left = S.ids.length - S.idx, g = reviewGroups(), r = g.old.left ? reviewTally() : g.now;
     const v = await modal('하던 복습이 있어요', `오늘 복습 <b>${num(r.total)}개</b> 중 ${num(r.done)}개 했고 <b>${num(r.left)}개</b> 남았어요${left !== r.left ? `<br><small>이어서 하면 이 기기에서 하던 묶음의 남은 ${num(left)}개를 풀어요</small>` : ''}${dropped ? `<br><small>다른 기기에서 이미 복습한 ${num(dropped)}개는 뺐어요</small>` : ''}`, [['이어서 하기', 'go', 'pri'], ['새로 시작', 'new'], ['취소', null]]);
     if (v === 'go'){
       if (mode === 'card') return resumeFlash('srs');
@@ -1772,12 +1821,13 @@ $('#noteCardBtn').onclick = () => { const l = words.filter(isNote); if (l.length
 
 /* 홈 카드 */
 function renderSrsCard(){
-  const list = dueList(), t = today(), over = list.filter(w => stats[w.id].due < t).length;
+  const list = dueList(), g = reviewGroups();
   $('#srsCnt').textContent = list.length ? list.length + '개' : '없음';
-  const r = reviewTally();
-  $('#srsSub').textContent = list.length
-    ? (r.done ? `오늘 복습 ${num(r.total)}개 중 ${num(r.done)}개 했어요${over ? ` · 밀린 ${over}개 포함` : ''}` : (over ? `오늘 ${list.length - over}개 · 밀린 ${over}개` : '오늘 복습할 단어예요'))
-    : (r.done ? `오늘 복습 ${num(r.done)}개 다 했어요 🎉` : '오늘은 복습할 단어가 없어요 🎉');
+  const row = (name, x, wait) => !x.total ? '' : `<div class="rvrow${wait ? ' wait' : ''}"><div class="r">${name}<span><em>${num(x.done)}</em> / ${num(x.total)}</span></div><div class="t"><i style="width:${x.done / x.total * 100}%"></i></div></div>`;
+  $('#srsProg').innerHTML = row(g.base ? `${g.name} 이어서` : '밀린 복습', g.old) + row('오늘 복습', g.now, g.old.left > 0);
+  $('#srsSub').textContent = list.length ? '' : (g.old.done + g.now.done ? '다 했어요 🎉' : '오늘은 복습할 단어가 없어요 🎉');
+  $('#srsSub').style.display = list.length ? 'none' : '';
+  $('#srsQuiz small').textContent = g.old.left ? `${g.base ? g.name + ' 남은' : '밀린'} ${num(g.old.left)}개부터` : g.now.left ? `오늘 ${num(g.now.left)}개` : '오래 미룬 단어부터';
   $('#srsQuiz').disabled = $('#srsCardBtn').disabled = !list.length;
 }
 /* 복습 계획 화면 */
@@ -1843,8 +1893,8 @@ function showDue(k){
 }
 $('#dpClose').onclick = () => $('#duePop').classList.remove('open');
 $('#duePop').onclick = e => { if (e.target === $('#duePop')) $('#duePop').classList.remove('open'); };
-$('#srsQuiz').onclick = () => startDue(dueList(), '망각곡선 복습', 'quiz');
-$('#srsCardBtn').onclick = () => startDue(dueList(), '망각곡선 복습', 'card');
+$('#srsQuiz').onclick = () => startReview('quiz');
+$('#srsCardBtn').onclick = () => startReview('card');
 
 /* ---------- 푼 기록: 날짜별로 어떤 문제 묶음을 몇 개 풀었는지 ---------- */
 let acts = {};   // {날짜: {묶음 이름: {k: 'quiz'|'card', n: 본 개수, ok: 맞힌·알았던 개수, t0, t1}}}
@@ -2388,7 +2438,7 @@ function askTypes(init){
     pop.classList.add('open');
   });
 }
-async function begin(key, ws, label, kind, keepOrder, fresh, presetTypes, force){
+async function begin(key, ws, label, kind, keepOrder, fresh, presetTypes, force, part){
   if (!fresh) await syncFresh();
   if (words.length < 4){ modal('단어가 부족합니다', '4지선다 문제를 만들려면 단어가 4개 이상 필요합니다.', [['확인', 1, 'pri']]); return; }
   if (!fresh && sessions[key]){
@@ -2405,7 +2455,7 @@ async function begin(key, ws, label, kind, keepOrder, fresh, presetTypes, force)
   if (presetTypes !== undefined) types = presetTypes;   // 바로 다시 풀기는 방금 고른 유형을 그대로 씀
   else { const t = await askTypes(); if (!t) return; types = t.includes('rand') ? null : t; }
   const ids = ws.map(w => w.id);
-  sessions[key] = {ids: keepOrder ? ids : shuffle(ids), idx:0, o:0, x:0, wrong:[], label, kind, types, preset: presetTypes !== undefined, force: force || null, day: today(), u: Date.now()};
+  sessions[key] = {ids: keepOrder ? ids : shuffle(ids), idx:0, o:0, x:0, wrong:[], label, kind, types, preset: presetTypes !== undefined, force: force || null, part: part || null, day: today(), u: Date.now()};
   saveSessions(); runSession(key);
 }
 function runSession(key){
@@ -2620,9 +2670,9 @@ function updateTop(){
   const S = sessions[Q.key];
   $('#qMode').textContent = S.label;
   let shown = Math.min(S.idx + (Q.answered ? 0 : 1), S.ids.length), done = S.idx, tot = S.ids.length;
-  if (Q.key === 'srs'){   // 오늘 남은 복습을 전부 푸는 묶음이면 기기와 상관없이 '오늘 복습 전체' 기준 (폰에서 하다 아이패드로 넘어와도 같은 숫자)
-    const r = reviewTally();
-    if (S.ids.length - S.idx === r.left && r.total){ shown = r.done + (Q.answered ? 0 : 1); done = r.done; tot = r.total; }
+  if (Q.key === 'srs'){   // 복습은 묶음 전체 기준으로 셈 (어제 9개 했으면 10 / 120부터. 기기를 바꿔도 같은 숫자)
+    const g = reviewGroups(), x = S.part === 'old' ? g.old : S.ids.length - S.idx === g.now.left ? g.now : null;
+    if (x && x.total){ shown = Math.min(x.done + (Q.answered ? 0 : 1), x.total); done = x.done; tot = x.total; }
   }
   $('#qNum').textContent = num(shown); $('#qTot').textContent = num(tot);
   $('#qBar').style.width = (done / tot * 100) + '%';
@@ -2971,13 +3021,15 @@ function finishSession(){
   const revGo = (allCtx && !wrong.length && !noteLeft) ? reviewTarget() : null;   // 전체 오답노트를 다 끝냈으면(남은 오답 없음) 복습하러 바로 가기
   const d = $('#qDone'); d.style.display = '';
   const icon = {learn:'🌸', review:'📖', note:'🎯'}[S.kind] || '🌸';
-  d.innerHTML = `<div class="done"><div class="big">${icon}</div><h3>${esc(S.label)} 완료!</h3><p>${num(tot)}문제</p></div>
+  const gr = S.part === 'old' ? reviewGroups() : null, oldDone = gr && !gr.old.left;   // 밀린 것을 다 끝냄 → 오늘 것 바로 시작
+  d.innerHTML = `<div class="done"><div class="big">${oldDone ? '🎉' : icon}</div><h3>${oldDone ? (gr.base ? gr.name + ' 복습 끝!' : '밀린 복습 끝!') : esc(S.label) + ' 완료!'}</h3><p>${oldDone ? num(gr.old.total) + '개를 다 했어요' : num(tot) + '문제'}</p></div>
     <div class="dstats">
       <div class="stat"><b style="color:var(--ok)">${S.o}</b><span>맞힘</span></div>
       <div class="stat"><b style="color:var(--ng)">${S.x}</b><span>틀림</span></div>
       <div class="stat"><b>${rate}%</b><span>정답률</span></div>
     </div>
     ${wrong.length ? `<button class="next" id="dWrong">${graduated ? '📒 아직 안 푼 오답' : '다시 볼'} ${wrong.length}개 바로 풀기</button>${graduated ? `<p class="srsp" style="text-align:center;margin:-4px 0 10px">틀렸다가 그 사이 오답노트에서 졸업한 ${graduated}개는 뺐어요</p>` : ''}` : ''}
+    ${oldDone && gr.now.left ? `<button class="next" id="dToday">📈 오늘 복습 ${num(gr.now.left)}개 시작</button>` : ''}
     ${noteLeft ? `<button class="next" id="dNoteGo">📝 오답노트 이어서 하기 (${noteLeft}개)</button>` : ''}
     ${revGo ? `<button class="next" id="dRevGo">${revGo.label}</button><p class="srsp" style="text-align:center;margin:-4px 0 10px">${esc(revGo.hint)}</p>` : ''}
     ${hm.length ? `<button class="next ghost" id="dHard">🤔 헷갈려요 ${hm.length}개만 풀기</button>` : ''}
@@ -2989,6 +3041,7 @@ function finishSession(){
   $('#dHome').onclick = () => { if (dayCtx && !noteDone){ renderDay(); show('day'); } else goHome(); };
   if ($('#dGoHome')) $('#dGoHome').onclick = goHome;
   if (revGo) $('#dRevGo').onclick = revGo.go;
+  if ($('#dToday')) $('#dToday').onclick = () => startToday('quiz');
   if (noteLeft) $('#dNoteGo').onclick = () => {
     if (allCtx){ const n = words.filter(isNote); if (n.length) begin('allnote', n, '전체 오답노트', 'note', false, true); return; }
     const dd = curDay, n = dayWords(dd).filter(isNote); if (n.length) begin('d' + dd + 'note', n, `${dayLabel(dd)} 오답노트`, 'note');
@@ -3001,7 +3054,7 @@ function finishSession(){
 /* ---------- flash cards ---------- */
 let F = {ids:[], idx:0, known:0, unknown:0, marks:{}, label:'', back:null, key:''};
 let flashSaves = {};
-const saveFlash = () => { if (F.key){ flashSaves[F.key] = {ids:F.ids, idx:F.idx, known:F.known, unknown:F.unknown, marks:F.marks, label:F.label, back:F.back, day:F.day, u:Date.now()}; put('jv2_flash', flashSaves); } };
+const saveFlash = () => { if (F.key){ flashSaves[F.key] = {ids:F.ids, idx:F.idx, known:F.known, unknown:F.unknown, marks:F.marks, label:F.label, back:F.back, day:F.day, part:F.part || null, u:Date.now()}; put('jv2_flash', flashSaves); } };
 const flashResume = key => { pruneFlashSave(key); const s = flashSaves[key]; return s ? `이어서 ${s.idx + 1}/${s.ids.length}` : ''; };
 async function askResumeFlash(key){
   const s = flashSaves[key]; if (!s) return 'new';
@@ -3032,9 +3085,9 @@ async function dayFlash(d){
   if (v === 'go') return resumeFlash(key);
   if (v === 'new') startFlash(dayWords(d), `${dayLabel(d)} 카드`, key);
 }
-function startFlash(ws, label, key){
+function startFlash(ws, label, key, part){
   if (!ws.length) return toast('단어가 없어요');
-  F = {key: key || '', ids: shuffle(ws.map(w => w.id)), idx:0, known:0, unknown:0, marks:{}, label, back: curDay && label.startsWith(dayLabel(curDay)) ? 'day' : 'home', day: today()};
+  F = {key: key || '', ids: shuffle(ws.map(w => w.id)), idx:0, known:0, unknown:0, marks:{}, label, back: curDay && label.startsWith(dayLabel(curDay)) ? 'day' : 'home', day: today(), part: part || null};
   $('#fTitle').textContent = label;
   $('#fMain').style.display = ''; $('#fDone').style.display = 'none';
   show('flash'); renderFlash(true);
@@ -3076,9 +3129,11 @@ function renderFlash(first){
   $('#fSpeak2').onclick = e => { stop(e); speak(wordSpeech(w)); };
   $('#fWrite').onclick = e => { stop(e); openWrite(w); };
   $('#fBack').querySelectorAll('.ex .s').forEach(b => b.onclick = e => { stop(e); speak(w.examples[+b.dataset.i].jp); });
-  $('#fNum').textContent = `${F.idx + 1} / ${F.ids.length}`;
-  $('#fBar').style.width = (F.idx / F.ids.length * 100) + '%';
-  drawTicks($('#fBar').parentElement, F.ids.length);
+  // 밀린 복습 카드는 앞서 한 개수를 더해서 셈 (어제 9개 했으면 10 / 120부터)
+  const before = F.part === 'old' ? Math.max(0, reviewGroups().old.done - Object.keys(F.marks).length) : 0, ftot = before + F.ids.length;
+  $('#fNum').textContent = `${before + F.idx + 1} / ${ftot}`;
+  $('#fBar').style.width = ((before + F.idx) / ftot * 100) + '%';
+  drawTicks($('#fBar').parentElement, ftot);
   $('#fPrev').disabled = F.idx === 0;
   saveFlash();
   if (!first) window.scrollTo(0, 0);
@@ -3109,13 +3164,15 @@ function finishFlash(){
   doneAt = Date.now();
   const d = $('#fDone'); d.style.display = '';
   const unknownIds = Object.keys(F.marks).filter(id => F.marks[id] === false);
-  d.innerHTML = `<div class="done"><div class="big">🃏</div><h3>${esc(F.label)} 완료!</h3><p>${F.ids.length}장</p></div>
+  const gf = F.part === 'old' ? reviewGroups() : null, oldEnd = gf && !gf.old.left;
+  d.innerHTML = `<div class="done"><div class="big">${oldEnd ? '🎉' : '🃏'}</div><h3>${oldEnd ? (gf.base ? gf.name + ' 복습 끝!' : '밀린 복습 끝!') : esc(F.label) + ' 완료!'}</h3><p>${oldEnd ? num(gf.old.total) + '장을 다 봤어요' : F.ids.length + '장'}</p></div>
     <div class="dstats">
       <div class="stat"><b style="color:var(--ok)">${F.known}</b><span>알았어요</span></div>
       <div class="stat"><b style="color:var(--ng)">${F.unknown}</b><span>몰랐어요</span></div>
       <div class="stat"><b>${F.ids.length - F.known - F.unknown}</b><span>표시 안 함</span></div>
     </div>
     ${unknownIds.length ? `<button class="next" id="fRe">몰랐던 ${unknownIds.length}장 다시 보기</button>` : ''}
+    ${oldEnd && gf.now.left ? `<button class="next" id="fToday">📈 오늘 복습 ${num(gf.now.left)}장 시작</button>` : ''}
     <button class="next ghost" id="fAgain" style="margin-top:0">전체 다시 섞어서 보기</button>
     <button class="next ghost" id="fBack2" style="margin-top:0">${F.back === 'day' ? dayLabel(curDay) + '로 돌아가기' : '돌아가기'}</button>
     ${F.back === 'day' ? '<button class="next ghost" id="fGoHome" style="margin-top:0">🏠 홈으로</button>' : ''}
@@ -3125,6 +3182,7 @@ function finishFlash(){
   if (unknownIds.length) $('#fRe').onclick = () => { startFlash(unknownIds.map(id => byId.get(id)).filter(Boolean), label, ''); F.back = back; };
   $('#fAgain').onclick = () => { startFlash(all.map(id => byId.get(id)).filter(Boolean), label, key); F.back = back; };
   $('#fBack2').onclick = quitFlash;
+  if ($('#fToday')) $('#fToday').onclick = () => startToday('card');
   if ($('#fGoHome')) $('#fGoHome').onclick = () => { F.back = 'home'; quitFlash(); };
   sfx('done'); window.scrollTo(0, 0);
 }
